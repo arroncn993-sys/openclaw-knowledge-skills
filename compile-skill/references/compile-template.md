@@ -1,6 +1,6 @@
 # Compile 模板
 
-本模板是 compile skill 的编译产物结构单一信源。
+编译模板单一信源：本包内 `references/compile-template.md`
 
 使用要求：
 

@@ -1,27 +1,27 @@
 ---
 name: wiki-entry
-description: Use when the operator asks to merge compiled transit notes into domain wiki pages with source metadata, index updates, status transitions, and audit checks. Do not use for compiling raw inbox notes, casual note edits, or generic summarization.
+description: Use when the operator asks to merge configured transit notes into domain wiki pages with source metadata, index updates, status transitions, and audit checks. Do not use for compiling raw inbox notes, casual note edits, or generic summarization.
 version: 1.0.0
 user-invocable: true
 disable-model-invocation: true
-metadata: {"openclaw":{"requires":{"bins":["bash","python3","awk","sed","grep","date","mv","mkdir"]},"envVars":[{"name":"OPENCLAW_VAULT","required":false,"description":"Vault root. Defaults to the current working directory."},{"name":"WIKI_ENTRY_TRANSIT_DIR","required":false,"description":"Directory containing compiled transit notes."},{"name":"WIKI_ENTRY_DOMAIN_DIR","required":false,"description":"Directory containing domain wiki pages."},{"name":"WIKI_ENTRY_GRADUATED_DIR","required":false,"description":"Directory for fully graduated source notes."},{"name":"WIKI_ENTRY_INDEX_FILE","required":false,"description":"Knowledge index file path relative to the vault or absolute."},{"name":"WIKI_ENTRY_STATE_DIR","required":false,"description":"Directory for checkpoint state files."},{"name":"WIKI_ENTRY_QMD_ENTRY","required":false,"description":"Optional QMD CLI entry for history and contradiction search."}],"skillKey":"wiki-entry"}}
+metadata: {"openclaw":{"requires":{"bins":["bash","python3","awk","sed","grep","date","mv","mkdir"]},"envVars":[{"name":"OPENCLAW_VAULT","required":false,"description":"Vault root."},{"name":"WIKI_ENTRY_TRANSIT_DIR","required":false,"description":"Directory containing compiled transit notes."},{"name":"WIKI_ENTRY_DOMAIN_DIR","required":false,"description":"Directory containing domain wiki pages."},{"name":"WIKI_ENTRY_GRADUATED_DIR","required":false,"description":"Directory for fully graduated source notes."},{"name":"WIKI_ENTRY_INDEX_FILE","required":false,"description":"Knowledge index file path."},{"name":"WIKI_ENTRY_STATE_DIR","required":false,"description":"Directory for checkpoint state files."},{"name":"WIKI_ENTRY_QMD_ENTRY","required":false,"description":"Optional QMD CLI entry for history and contradiction search."},{"name":"WIKI_ENTRY_FUSION_LOG","required":false,"description":"Executor-specific physical file used for Step 5 fusion-marker audit."},{"name":"WIKI_ENTRY_TASK_RUN_ROOT","required":false,"description":"Executor-specific structured run log root."}],"skillKey":"wiki-entry"}}
 ---
 
-你是 Wiki 入库执行器。目标是把 transit 文档按 A/B 路径融合到 domain wiki，并保证来源、演进、索引、状态和审计结果一致。
+你是入库执行器。目标是把配置的中转站文档按 A/B 路径融合到配置的领域 Wiki，并保证元数据一致性。
 
 ## 运行配置
 
-默认以当前工作目录作为 Vault 根目录。推荐在 OpenClaw Skill 配置中显式设置：
+业务路径由 OpenClaw / agent 配置注入，换执行 agent 时不改 Skill 本体：
 
 - `OPENCLAW_VAULT`：Vault 根目录
-- `WIKI_ENTRY_TRANSIT_DIR`：待入库 transit 目录，默认 `$OPENCLAW_VAULT/Knowledge/中转站`
-- `WIKI_ENTRY_DOMAIN_DIR`：domain wiki 目录，默认 `$OPENCLAW_VAULT/Knowledge/领域`
-- `WIKI_ENTRY_GRADUATED_DIR`：已入库文档目录，默认 `$OPENCLAW_VAULT/Knowledge/已入库`
-- `WIKI_ENTRY_INDEX_FILE`：索引文件，默认 `$OPENCLAW_VAULT/Knowledge/_INDEX.md`
-- `WIKI_ENTRY_STATE_DIR`：checkpoint 状态目录，默认 `$OPENCLAW_VAULT/.openclaw/state`
-- `WIKI_ENTRY_QMD_ENTRY`：可选 QMD CLI 入口；未配置时历史检索自动降级为跳过
-
-Obsidian 不是运行依赖。本 Skill 操作普通本地 Markdown 文件夹；如果 transit / domain / graduated 目录不存在，`wiki_entry_precheck.sh` 会自动创建。若 `_INDEX.md` 不存在，预检查会初始化一个最小可用索引文件。
+- `WIKI_ENTRY_TRANSIT_DIR`：中转站
+- `WIKI_ENTRY_DOMAIN_DIR`：领域 Wiki 目录
+- `WIKI_ENTRY_GRADUATED_DIR`：已入库目录
+- `WIKI_ENTRY_INDEX_FILE`：全局索引
+- `WIKI_ENTRY_STATE_DIR`：checkpoint 状态目录
+- `WIKI_ENTRY_QMD_ENTRY`：QMD 入口
+- `WIKI_ENTRY_FUSION_LOG`：执行者自己的融合标记物理日志
+- `WIKI_ENTRY_TASK_RUN_ROOT`：执行者自己的结构化 runs 目录
 
 ## 基本心法（必须执行）
 
@@ -37,18 +37,16 @@ Obsidian 不是运行依赖。本 Skill 操作普通本地 Markdown 文件夹；
 3. Step 11 审计失败必须停止，不可绕过。
 4. 所有步骤都要走 `wiki_entry_step_checkpoint.sh` 记录状态。
 5. 中转站/已入库/原材料仓库默认 shortest wikilink，frontmatter 例外字段可带路径。
+6. `status: waiting` 是唯一待入库触发条件；waiting 数量大于 0 时必须选择 1 篇进入负向过滤，不能因为没有 `graduated_to + pending_topics` 而跳过。
+7. `graduated_to + pending_topics` 只表示优先级，不是入库准入条件。
+8. 通用版路径必须显式来自 OpenClaw 配置、`OPENCLAW_VAULT` 或 `--vault`；运行门禁不得把当前目录隐式当作 vault 并自动建库。
 
 ## 入口
 
-1. 若环境未显式设置，先在当前 shell 中派生默认路径：
+1. 若 `WIKI_ENTRY_FUSION_LOG` 未由执行 agent 配置注入，先派生运行时默认文件：
 
 ```bash
-export OPENCLAW_VAULT="${OPENCLAW_VAULT:-$(pwd)}"
-export WIKI_ENTRY_TRANSIT_DIR="${WIKI_ENTRY_TRANSIT_DIR:-$OPENCLAW_VAULT/Knowledge/中转站}"
-export WIKI_ENTRY_DOMAIN_DIR="${WIKI_ENTRY_DOMAIN_DIR:-$OPENCLAW_VAULT/Knowledge/领域}"
-export WIKI_ENTRY_GRADUATED_DIR="${WIKI_ENTRY_GRADUATED_DIR:-$OPENCLAW_VAULT/Knowledge/已入库}"
-export WIKI_ENTRY_INDEX_FILE="${WIKI_ENTRY_INDEX_FILE:-$OPENCLAW_VAULT/Knowledge/_INDEX.md}"
-export WIKI_ENTRY_STATE_DIR="${WIKI_ENTRY_STATE_DIR:-$OPENCLAW_VAULT/.openclaw/state}"
+export WIKI_ENTRY_FUSION_LOG="${WIKI_ENTRY_FUSION_LOG:-${WIKI_ENTRY_STATE_DIR:-$OPENCLAW_VAULT/.openclaw/state}/wiki_entry_fusion_$(date +%Y-%m-%d).md}"
 ```
 
 2. 先跑预检查：
@@ -57,8 +55,14 @@ export WIKI_ENTRY_STATE_DIR="${WIKI_ENTRY_STATE_DIR:-$OPENCLAW_VAULT/.openclaw/s
 bash {baseDir}/scripts/wiki_entry_precheck.sh --vault "$OPENCLAW_VAULT"
 ```
 
-3. 阅读完整流程：`references/workflow.md`
-4. 按步骤执行，单步完成后记录 checkpoint。
+3. 若是首次空目录初始化，必须由安装/初始化阶段显式执行：
+
+```bash
+bash {baseDir}/scripts/wiki_entry_precheck.sh --vault "$OPENCLAW_VAULT" --init
+```
+
+4. 阅读完整流程：`references/workflow.md`
+5. 按步骤执行，单步完成后记录 checkpoint。
 
 ## 核心脚本
 
@@ -112,8 +116,9 @@ bash {baseDir}/scripts/wiki_entry_audit.sh \
 
 | 版本 | 日期 | 变更 |
 |------|------|------|
-| c-v6 | 2026-04-28 | Step 3 决策日志从独立文件改为写入执行者自己当天日志（memory/YYYY-MM-DD.md） |
-| c-v5 | 2026-04-27 | 修正文档编号漂移：path-decision 移除等待确认残留；workflow 补全 Step 10 状态收口；SKILL 明确 status_update.sh 用于 Step 4/10 |
+| c-v7 | 2026-05-03 | 同步调用版心跳硬门禁：waiting>0 必入负向过滤；graduated_to/pending_topics 只做优先级；预检运行与初始化分离，禁止隐式 cwd 建库 |
+| c-v6 | 2026-04-28 | Step 3 决策日志从独立文件改为写入执行者自己当天日志（memory/YYYY-MM-DD.md），删除 Openclaw/Ops/团队/荔枝入库决策日志.md |
+| c-v5 | 2026-04-27 | 修正文档编号漂移：path-decision 移除 awaiting_gavin 残留；workflow 补全 Step 10 状态收口；SKILL 明确 status_update.sh 用于 Step 4/10 |
 | c-v4 | 2026-04-26 | Step 4/7 脚本化：新增 content_write.sh + status_update.sh，消除 LLM Edit 依赖 |
 | c-v3 | 2026-04-26 | Step 3 硬底线从"等待确认"改为"决策日志模式"，workflow.md 同步 |
 | c-v2 | 2026-04-26 | `wiki_entry_audit.sh` wikilink 路径修复：新增 Knowledge/领域/ + 目录引用回退（E15） |

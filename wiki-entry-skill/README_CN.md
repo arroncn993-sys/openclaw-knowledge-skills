@@ -16,7 +16,15 @@ Obsidian 不是运行依赖。这个 Skill 操作的是普通本地 Markdown 文
 - 一个中心索引文件，例如 `_INDEX.md`。
 - 本地 OpenClaw 运行环境和基础 shell 工具。
 
-如果这些文件夹还不存在，`wiki_entry_precheck.sh` 会自动创建。如果 `_INDEX.md` 不存在，也会初始化一个最小可用索引文件。
+路径完全可配置。正式运行时必须通过 OpenClaw 配置、`OPENCLAW_VAULT` 或 `--vault` 显式指定 vault；预检查不会把当前工作目录隐式当作 vault。
+
+如果要从空目录开始，先显式初始化：
+
+```bash
+bash scripts/wiki_entry_precheck.sh --vault /path/to/your/vault --init
+```
+
+正式 workflow 运行时不要带 `--init`，这样路径缺失或配置错误会 fail fast，而不是在错误目录创建一个假 vault。
 
 ## 开发背景
 
@@ -34,6 +42,8 @@ Wiki Entry 的思路是：语义融合交给 Agent，脆弱的状态和元数据
 ## 功能
 
 - 扫描 transit 中 `waiting` 和 `graduating` 状态的文档。
+- `status: waiting` 是唯一待入库触发条件；`graduated_to + pending_topics` 只决定优先级，不决定是否入库。
+- 通用版支持任意用户路径，但运行前必须显式配置 vault；预检查不会把当前目录隐式当作 vault。
 - 强制执行 A/B/拒绝路径决策。
 - QMD 可用时检索历史决策、主题演进和矛盾记录。
 - 入库前把文档标记为 `graduating`。

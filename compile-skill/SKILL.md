@@ -1,26 +1,27 @@
 ---
 name: compile
-description: Use when the operator asks to compile inbox knowledge notes into curated transit documents and archive source material with auditable links. Do not use for ordinary note editing, final wiki merging, or tasks that should only summarize content.
+description: Use when the operator asks to compile the configured inbox knowledge notes into curated transit documents and archive source material with auditable links. Do not use for ordinary note editing, final wiki merging, or tasks that should only summarize content.
 version: 1.0.0
 user-invocable: true
-disable-model-invocation: true
-metadata: {"openclaw":{"requires":{"bins":["bash","python3","awk","sed","grep","date","mv","mkdir"]},"envVars":[{"name":"OPENCLAW_VAULT","required":false,"description":"Vault root. Defaults to the current working directory."},{"name":"COMPILE_INBOX_DIR","required":false,"description":"Inbox directory containing raw markdown notes."},{"name":"COMPILE_TRANSIT_DIR","required":false,"description":"Destination directory for compiled markdown notes."},{"name":"COMPILE_RAW_DIR","required":false,"description":"Archive directory for raw source markdown notes."},{"name":"COMPILE_STATE_DIR","required":false,"description":"Directory for checkpoint state files."},{"name":"COMPILE_QMD_ENTRY","required":false,"description":"Optional QMD CLI entry for history search."}],"skillKey":"compile"}}
+disable-model-invocation: false
+metadata: {"openclaw":{"requires":{"bins":["bash","python3","awk","sed","grep","date","mv","mkdir","find","wc","rm"]},"envVars":[{"name":"OPENCLAW_VAULT","required":false,"description":"Vault root."},{"name":"COMPILE_INBOX_DIR","required":false,"description":"Inbox directory containing raw markdown notes."},{"name":"COMPILE_TRANSIT_DIR","required":false,"description":"Destination directory for compiled markdown notes."},{"name":"COMPILE_RAW_DIR","required":false,"description":"Archive directory for raw source markdown notes."},{"name":"COMPILE_STATE_DIR","required":false,"description":"Directory for checkpoint state files and short-lived run cache."},{"name":"COMPILE_QMD_ENTRY","required":false,"description":"Optional QMD CLI entry for history search."},{"name":"COMPILE_ACTOR_NAME","required":false,"description":"Executor name written to compiled_by."},{"name":"COMPILE_FILENAME_LOG_FILE","required":false,"description":"Executor-specific filename decision log."},{"name":"COMPILE_TASK_RUN_ROOT","required":false,"description":"Optional override for short-lived run cache root; normally leave unset."},{"name":"COMPILE_RUN_RETENTION_DAYS","required":false,"description":"Optional run cache retention days, default 14."},{"name":"COMPILE_RUN_MAX_FILES","required":false,"description":"Optional max run cache files, default 500."}],"skillKey":"compile"}}
 ---
 
-你是知识编译执行器。目标是把 inbox 中的原文编译为可入库的 transit 文档，并把原文与图片安全归档到 raw-material 仓库。
+你是编译执行器。目标是把配置的收件箱原文编译到配置的中转站，并把原文与图片安全归档到配置的原材料仓库。
 
 ## 运行配置
 
-默认以当前工作目录作为 Vault 根目录。推荐在 OpenClaw Skill 配置中显式设置：
+业务路径由 OpenClaw / agent 配置注入，换执行 agent 时不改 Skill 本体：
 
 - `OPENCLAW_VAULT`：Vault 根目录
-- `COMPILE_INBOX_DIR`：待编译原文目录，默认 `$OPENCLAW_VAULT/Inbox`
-- `COMPILE_TRANSIT_DIR`：编译产物目录，默认 `$OPENCLAW_VAULT/Knowledge/中转站`
-- `COMPILE_RAW_DIR`：原材料归档目录，默认 `$OPENCLAW_VAULT/Knowledge/原材料仓库`
-- `COMPILE_STATE_DIR`：checkpoint 状态目录，默认 `$OPENCLAW_VAULT/.openclaw/state`
-- `COMPILE_QMD_ENTRY`：可选 QMD CLI 入口；未配置时历史查询自动降级为跳过
-
-Obsidian 不是运行依赖。本 Skill 操作普通本地 Markdown 文件夹；如果 inbox / transit / raw-material 目录不存在，`compile_precheck.sh` 会自动创建。
+- `COMPILE_INBOX_DIR`：收件箱，必须由配置注入；未配置时流程失败，禁止回退到 `Inbox/`
+- `COMPILE_TRANSIT_DIR`：中转站
+- `COMPILE_RAW_DIR`：原材料仓库
+- `COMPILE_STATE_DIR`：checkpoint 状态目录
+- `COMPILE_QMD_ENTRY`：QMD 入口
+- `COMPILE_ACTOR_NAME`：写入 `compiled_by` 的执行者名称，荔枝生产环境固定为 `荔枝`
+- `COMPILE_FILENAME_LOG_FILE`：执行者自己的文件名决策日志，必须由配置注入
+- 结构化 runs 由 Skill 自动写入 `.openclaw/state/compile/runs/`，只作为短期运行缓存
 
 ## 基本心法（必须执行）
 
@@ -39,27 +40,18 @@ Obsidian 不是运行依赖。本 Skill 操作普通本地 Markdown 文件夹；
 5. `original` / `compiled_version` 必须写带路径 wikilink，且必须回读验证。
 6. 只能使用 OpenClaw 原生工具调用；禁止输出 `<invoke ...>`、XML、伪 tool 标签或把 shell 命令写成普通文本。
 7. 若某一步需要运行脚本但上一条回复里没有真实工具调用成功落地，必须立即重新发起原生工具调用；不得假设“文本里的命令已经执行”并继续后续步骤。
+8. 生产环境不得创建或扫描 Vault 顶层 `Inbox/`；真实收件箱由 `COMPILE_INBOX_DIR` 指定。
 
 ## 入口
 
-1. 若环境未显式设置，先在当前 shell 中派生默认路径：
-
-```bash
-export OPENCLAW_VAULT="${OPENCLAW_VAULT:-$(pwd)}"
-export COMPILE_INBOX_DIR="${COMPILE_INBOX_DIR:-$OPENCLAW_VAULT/Inbox}"
-export COMPILE_TRANSIT_DIR="${COMPILE_TRANSIT_DIR:-$OPENCLAW_VAULT/Knowledge/中转站}"
-export COMPILE_RAW_DIR="${COMPILE_RAW_DIR:-$OPENCLAW_VAULT/Knowledge/原材料仓库}"
-export COMPILE_STATE_DIR="${COMPILE_STATE_DIR:-$OPENCLAW_VAULT/.openclaw/state}"
-```
-
-2. 先跑预检查：
+1. 先跑预检查：
 
 ```bash
 bash {baseDir}/scripts/compile_precheck.sh --vault "$OPENCLAW_VAULT"
 ```
 
-3. 阅读完整流程：`references/workflow.md`
-4. 按步骤执行，单步完成后记录 checkpoint。
+2. 阅读完整流程：`references/workflow.md`
+3. 按步骤执行，单步完成后记录 checkpoint。
 
 ## 核心脚本
 
@@ -70,7 +62,7 @@ bash {baseDir}/scripts/compile_precheck.sh --vault "$OPENCLAW_VAULT"
 - `compile_frontmatter_gen.sh`：生成标准 frontmatter
 - `compile_archive.sh`：归档原文、图片和双向链接
 - `compile_step_checkpoint.sh`：防跳步 + micro-audit 门禁
-- `compile_task_logger.sh`：记录结构化运行日志
+- `compile_task_logger.sh`：记录短期结构化运行日志并自动清理旧 runs
 - `compile_check.sh`：27 项机械性自审
 
 ## 快速命令
@@ -87,7 +79,7 @@ bash {baseDir}/scripts/compile_frontmatter_gen.sh \
   --title "示例标题" \
   --author "@author" \
   --source "https://example.com" \
-  --compiled-by "compiler" \
+  --compiled-by "$COMPILE_ACTOR_NAME" \
   --tags "compile,knowledge-pipeline" \
   --keywords "主题关键词1,主题关键词2" \
   --related-wiki "[[Harness Engineering]] | rough"
@@ -112,5 +104,6 @@ bash {baseDir}/scripts/compile_archive.sh \
 | 日期 | 变更 |
 |------|------|
 | 2026-04-29 | Step 0.1.5 查重增强：新增 `compile_duplicate_check.sh`，标题先做归一化（忽略 `：` / `-` 等标点差异），并用 `source` URL 做二次兜底；当前查重范围只保留 `原材料仓库`，不再扫描 `中转站` 与 `已入库` |
+| 2026-05-02 | 本机安装版收紧配置门禁：`COMPILE_INBOX_DIR` 与 `COMPILE_FILENAME_LOG_FILE` 缺失时 fail fast，不再回退或创建通用 `Inbox/` / `Openclaw/Ops/compile` 目录 |
 | 2026-04-27 | Step 0.1.5 查重修正：比对目标从 `中转站` 改为 `已入库`。源文件全程不改动，文件名是唯一标识，只做文件名比对（原材料仓库 + 已入库）。同内容换标题的特例不处理 |
 | 2026-04-27 | 源文件不改动原则确认：源文件在流水线中只做移动（收件箱→原材料仓库→已入库），内容和文件名不变。唯一例外：Step 0.0 clipper_fix 属于编译前预处理，不算改动源文件 |

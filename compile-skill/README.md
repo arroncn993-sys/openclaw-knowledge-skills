@@ -17,7 +17,9 @@ At minimum, you need:
 - A raw-material folder for archived originals.
 - A local OpenClaw runtime with basic shell tools.
 
-If these folders do not exist yet, `compile_precheck.sh` creates them automatically.
+`COMPILE_INBOX_DIR` must point to an existing inbox. Normal precheck fails fast when the inbox is missing or not configured, so a misconfigured install does not silently create or scan the wrong folder.
+
+`COMPILE_TRANSIT_DIR`, `COMPILE_RAW_DIR`, and `COMPILE_STATE_DIR` may be initialized by the workflow after the inbox has been explicitly configured.
 
 ## Background
 
@@ -116,9 +118,8 @@ The QMD CLI should support `search`, `get`, `--files`, and `--collection`.
 
 ## Defaults
 
-When no environment variables are set, scripts use the current working directory as `OPENCLAW_VAULT` and expect:
+`OPENCLAW_VAULT` is optional, but `COMPILE_INBOX_DIR` must be configured explicitly. When `COMPILE_TRANSIT_DIR`, `COMPILE_RAW_DIR`, or `COMPILE_STATE_DIR` are not set, scripts derive them from `OPENCLAW_VAULT`:
 
-- `Inbox/`
 - `Knowledge/中转站/`
 - `Knowledge/原材料仓库/`
 - `.openclaw/state/`

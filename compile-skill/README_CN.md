@@ -15,7 +15,9 @@ Obsidian 不是运行依赖。这个 Skill 操作的是普通本地 Markdown 文
 - 一个 raw-material 文件夹：归档原始文章。
 - 本地 OpenClaw 运行环境和基础 shell 工具。
 
-如果这些文件夹还不存在，`compile_precheck.sh` 会自动创建。
+`COMPILE_INBOX_DIR` 必须指向已经存在的 inbox。收件箱未配置或不存在时，预检查会 fail fast，避免通用版在错误目录静默创建或扫描文件夹。
+
+`COMPILE_TRANSIT_DIR`、`COMPILE_RAW_DIR`、`COMPILE_STATE_DIR` 可在收件箱明确配置后由流程初始化。
 
 ## 开发背景
 

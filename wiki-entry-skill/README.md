@@ -18,7 +18,15 @@ At minimum, you need:
 - A central markdown index file such as `_INDEX.md`.
 - A local OpenClaw runtime with basic shell tools.
 
-If the folders do not exist yet, `wiki_entry_precheck.sh` creates them automatically. If the index file does not exist, it initializes a minimal `_INDEX.md` so the workflow can start from a plain folder.
+Paths are fully configurable. For safety, normal precheck requires an explicit vault path from OpenClaw config, `OPENCLAW_VAULT`, or `--vault`; it will not treat the current working directory as an implicit vault.
+
+If you want to start from an empty plain folder, run the explicit initializer first:
+
+```bash
+bash scripts/wiki_entry_precheck.sh --vault /path/to/your/vault --init
+```
+
+Normal workflow runs should use precheck without `--init`, so missing or misconfigured paths fail fast instead of creating a false vault in the wrong directory.
 
 ## Background
 
@@ -120,13 +128,15 @@ The QMD CLI should support `search`, `get`, `--files`, and `--collection`.
 
 ## Defaults
 
-When no environment variables are set, scripts use the current working directory as `OPENCLAW_VAULT` and expect:
+When `OPENCLAW_VAULT` is set, scripts use these default subpaths unless the specific environment variables override them:
 
 - `Knowledge/中转站/`
 - `Knowledge/领域/`
 - `Knowledge/已入库/`
 - `Knowledge/_INDEX.md`
 - `.openclaw/state/`
+
+When `OPENCLAW_VAULT` is not set, pass `--vault /path/to/your/vault` to runtime scripts. The skill intentionally does not infer the vault from the shell working directory.
 
 ## Safety Model
 

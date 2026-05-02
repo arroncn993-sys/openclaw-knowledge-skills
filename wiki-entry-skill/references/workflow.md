@@ -4,15 +4,10 @@
 
 ## Step 0 预检查
 
-若环境变量未由 OpenClaw 注入，先派生默认路径：
+若 `WIKI_ENTRY_FUSION_LOG` 未由执行 agent 配置注入，先派生运行时默认文件。Step 5 的融合笔记必须写入这个文件：
 
 ```bash
-export OPENCLAW_VAULT="${OPENCLAW_VAULT:-$(pwd)}"
-export WIKI_ENTRY_TRANSIT_DIR="${WIKI_ENTRY_TRANSIT_DIR:-$OPENCLAW_VAULT/Knowledge/中转站}"
-export WIKI_ENTRY_DOMAIN_DIR="${WIKI_ENTRY_DOMAIN_DIR:-$OPENCLAW_VAULT/Knowledge/领域}"
-export WIKI_ENTRY_GRADUATED_DIR="${WIKI_ENTRY_GRADUATED_DIR:-$OPENCLAW_VAULT/Knowledge/已入库}"
-export WIKI_ENTRY_INDEX_FILE="${WIKI_ENTRY_INDEX_FILE:-$OPENCLAW_VAULT/Knowledge/_INDEX.md}"
-export WIKI_ENTRY_STATE_DIR="${WIKI_ENTRY_STATE_DIR:-$OPENCLAW_VAULT/.openclaw/state}"
+export WIKI_ENTRY_FUSION_LOG="${WIKI_ENTRY_FUSION_LOG:-${WIKI_ENTRY_STATE_DIR:-$OPENCLAW_VAULT/.openclaw/state}/wiki_entry_fusion_$(date +%Y-%m-%d).md}"
 ```
 
 ```bash
@@ -23,13 +18,19 @@ bash {baseDir}/scripts/wiki_entry_precheck.sh --vault "$OPENCLAW_VAULT"
 - 列出 `status: graduating` 文档
 - 扫描 `status: waiting` 文档数量
 - 发现异常先处理恢复，再继续新任务
-- 中转站无待入库文档时正常退出，直接写日志收工
+- **`status: waiting` 是唯一待入库触发条件；waiting 数量大于 0 时，必须选择 1 篇进入 Step 2 负向过滤**
+- **`graduated_to + pending_topics` 只表示优先处理，不是入库准入条件；没有这类文档时，继续处理其他 waiting 文档**
+- **预检查 exit 0 且 waiting 数量大于 0 时，不得只记录扫描后跳过入库**
+- **退出码 3 = 中转站无待入库文档 → 跳过入库，直接写日志收工**
+- 通用版支持任意用户路径，但必须显式传入 `--vault` 或配置 `OPENCLAW_VAULT`；运行门禁不会把当前目录隐式当作 vault，也不会自动创建业务目录
+- 首次初始化目录/索引时，使用 `wiki_entry_precheck.sh --vault "$OPENCLAW_VAULT" --init`，初始化与正式运行分离
 
 ## Step 1 定位目标文档
 
 - 读取目标中转站文档 frontmatter
 - 提取 `related_wiki` 候选
 - 校验目标文件存在
+- 无参数或自动心跳模式下，按以下顺序自行选择 1 篇 waiting 文档：已部分入库待补充（`graduated_to` 有值且 `pending_topics` 有值）优先；其次同主题多篇积累；再次按 `related_wiki` 可落点明确度、文件新鲜度或列表顺序选择单篇
 
 checkpoint:
 
@@ -101,7 +102,7 @@ bash {baseDir}/scripts/wiki_entry_step_checkpoint.sh \
   --step 5 --status done --audit-cmd "grep -q '融合标记' \"$WIKI_ENTRY_FUSION_LOG\""
 ```
 
-> `WIKI_ENTRY_FUSION_LOG` 由操作者按本地日志体系设置；关键是**必须有物理文件证据**，不能靠 LLM 自报。
+> `WIKI_ENTRY_FUSION_LOG` 由执行 agent 配置指定。关键是**必须有物理文件证据**，不能靠 LLM 自报。
 
 ## Step 6 扫描目标 Wiki（防误入）
 
@@ -223,10 +224,10 @@ bash {baseDir}/scripts/wiki_entry_mv_graduated.sh \
 
 | 执行者 | 写入位置 | 内容 |
 |--------|---------|------|
-| **operator** | 本地变更日志 + 当日上下文 | 记录入库主题、产出路径和剩余风险 |
-| **agent** | 每日日志 + 长期记忆 | 记录本次入库操作；沉淀可复用经验（如有） |
+| **执行者** | 自己的当日日志 / context 文件 | 记录入库主题、产出路径和剩余风险 |
+| **长期记忆** | 执行者自己的长期记忆文件（如有） | 仅记录可复用经验，避免流水账 |
 
-**向 operator 汇报**（所有执行者统一）：
+**向 Gavin 汇报**（所有执行者统一）：
 - 入库主题
 - 产出 Wiki 页面路径
 - graduated / 回到 waiting 文档各几篇

@@ -10,22 +10,14 @@
 - 禁止输出 `<invoke ...>`、XML、伪 tool 标签或把 shell 命令写成普通文本。
 - 若工具没有真实执行成功，不得继续写“已完成/下一步”；必须重新发起原生工具调用。
 
-若环境变量未由 OpenClaw 注入，先派生默认路径：
-
-```bash
-export OPENCLAW_VAULT="${OPENCLAW_VAULT:-$(pwd)}"
-export COMPILE_INBOX_DIR="${COMPILE_INBOX_DIR:-$OPENCLAW_VAULT/Inbox}"
-export COMPILE_TRANSIT_DIR="${COMPILE_TRANSIT_DIR:-$OPENCLAW_VAULT/Knowledge/中转站}"
-export COMPILE_RAW_DIR="${COMPILE_RAW_DIR:-$OPENCLAW_VAULT/Knowledge/原材料仓库}"
-export COMPILE_STATE_DIR="${COMPILE_STATE_DIR:-$OPENCLAW_VAULT/.openclaw/state}"
-```
-
 ```bash
 bash {baseDir}/scripts/compile_precheck.sh --vault "$OPENCLAW_VAULT"
 ```
 
+- `COMPILE_INBOX_DIR` 必须已由 OpenClaw config 注入；未配置时停止，不得创建或扫描 `$OPENCLAW_VAULT/Inbox`
 - 校验关键路径存在
-- 列出收件箱 `status != processed` 的待编译文件
+- 列出收件箱 `status != processed` 的待编译文件；`pending`、`captured`、缺失 `status` 都是待编译
+- 心跳扫描必须以本脚本输出为准，禁止临时手写 `for/grep/sed` 状态扫描，避免 zsh 特殊变量或被吞掉的 stderr 造成误判
 - 收件箱为空则正常退出
 
 checkpoint：
@@ -89,7 +81,7 @@ bash {baseDir}/scripts/_shared/query_history.sh \
 ## Step 1 精读原文
 
 - 精读文字内容
-- 图片默认不读，除非正文明确引用且文字不足以替代图片信息
+- 荔枝生产环境图片全读；MiniMax 支持多模态，图中关键信息必须转写进正文，避免信息只留在图片里
 
 ## Step 1.5 文件名核对
 
@@ -102,7 +94,8 @@ bash {baseDir}/scripts/compile_filename_check.sh \
 
 - 必须先给出主题概括和关键词
 - 默认只输出建议改名；确认需要落盘改名后再传 `--apply`
-- 改名后写决策日志到 `COMPILE_FILENAME_LOG_FILE`，未配置时使用 `$OPENCLAW_VAULT/Openclaw/Ops/compile/filename-decisions.md`
+- 改名后才允许写决策日志到 `COMPILE_FILENAME_LOG_FILE`；保留原名时不得额外创建 `filename_decisions.md` 或手写决策文件
+- 未配置时停止，不得写入通用日志目录
 
 ## Step 2 生成中转站文档
 
@@ -123,16 +116,18 @@ bash {baseDir}/scripts/compile_frontmatter_gen.sh \
   --title "标题" \
   --author "@author" \
   --source "https://example.com" \
-  --compiled-by "compiler" \
+  --compiled-by "$COMPILE_ACTOR_NAME" \
   --tags "compile,knowledge-pipeline" \
   --keywords "主题关键词1,主题关键词2" \
   --related-wiki "[[主题A]] | rough,[[主题B]] | confirmed"
 ```
 
+生产环境 `COMPILE_ACTOR_NAME` 必须为 `荔枝`。
+
 3. `keywords` 先查 `Knowledge/_INDEX.md` 的现有主题词，能复用就复用；没有再由 Agent 自行设计
 4. `tags` 可为空列表，但 `keywords` 不得为空
 5. `related_wiki` 必须是扁平字符串数组；多项时用 CSV 传给生成器
-6. 严格按 `references/compile-template.md` 的结构写入 `$COMPILE_TRANSIT_DIR`
+6. 严格按 `references/compile-template.md` 的结构写入 `Knowledge/中转站/`
 7. 写入后依赖 `compile_structure_check.sh` hook 做即时结构检查
 
 ## Step 3 建立交叉引用
@@ -178,6 +173,6 @@ bash {baseDir}/scripts/compile_check.sh \
 
 ## Step 6 收尾
 
-- 更新执行者约定的工作日志（如有；末尾追加，不覆盖已有内容）
-- 写 `compile_task_logger.sh` 结构化运行日志到 `COMPILE_TASK_RUN_ROOT`，未配置时使用 `$OPENCLAW_VAULT/Openclaw/Ops/compile/runs/`
-- 向操作者汇报：标题、中转站路径、原材料路径、交叉引用数量
+- 更新执行者自己的当日日志（末尾追加，不覆盖已有内容）
+- 写 `compile_task_logger.sh` 短期结构化运行日志到 `.openclaw/state/compile/runs/`，由脚本自动清理旧 runs
+- 向 Gavin 汇报：标题、中转站路径、原材料路径、交叉引用数量

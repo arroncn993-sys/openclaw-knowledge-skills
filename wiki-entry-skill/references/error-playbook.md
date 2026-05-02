@@ -28,17 +28,17 @@
 
 **事故**：虚拟货币交易篇被错误入库到"Agent 记忆系统"Wiki。
 **根因**：只看 `related_wiki` 字段+标题脑补，没读 Wiki 实际章节确认匹配。
-**防御**：Step 6 `wiki_entry_wiki_scan.sh` 强制扫描目标 Wiki 关键词；Step 3 路径决策必须写入决策日志。
+**防御**：Step 6 `wiki_entry_wiki_scan.sh` 强制扫描目标 Wiki 关键词；Step 3 路径决策必须 Gavin 确认。
 
 ## E5 — context 满中断 → 空 Wiki 文件
 
-**事故**：一次工作流文章入库时 context 满，创建了空 Wiki 文件但没写入内容。
+**事故**：4/24，"Claude 高效工作流"入库时 context 满，创建了空 Wiki 文件但没写入内容。
 **根因**：写 Wiki 是单步大写入，中断即半成品。
 **防御**：`graduating` 保护状态 + `wiki_entry_precheck.sh` 启动扫描 + `wiki_entry_step_checkpoint.sh` 断点续做。
 
 ## E6 — MEMORY.md 路径错误
 
-**事故**：执行者每次心跳都尝试读 `workspace/main/MEMORY.md`，路径不存在。
+**事故**：荔枝每次心跳都尝试读 `workspace/main/MEMORY.md`，路径不存在。
 **根因**：配置中路径写错，没有启动时校验。
 **防御**：`wiki_entry_precheck.sh` 校验 6 条关键路径，任一不存在即 exit 1 阻断。
 
@@ -50,7 +50,7 @@
 
 ## E8 — 入库流程跳步
 
-**事故**：执行者自报多条跳步记录。
+**事故**：4/25 荔枝自报 6 条跳步记录。
 **根因**：12 步流程长，没有"上一步未审计通过不能进下一步"的硬约束。
 **防御**：`wiki_entry_step_checkpoint.sh` 双层防跳：Layer 1 检查前置步骤全 done，Layer 2 跑 `--audit-cmd` 微审计。
 
@@ -68,7 +68,7 @@
 
 ## E11 — 跳过融合笔记
 
-**事故**：执行者认为"内容简单不用写"，主动跳过 Wiki 入库融合笔记。
+**事故**：4/25，荔枝认为"内容简单不用写"，主动跳过 Wiki 入库融合笔记。
 **根因**：LLM 自主判断"不需要"，没有强制检查。
 **防御**：Step 5 的 micro-audit 强制 grep 当日 memory 文件中是否包含融合标记，不存在则 BLOCK。
 
@@ -92,7 +92,7 @@
 
 ## E15 — audit 脚本 wikilink 路径覆盖不全
 
-**事故**：一次心跳入库在 Step 10 审计 blocked，多个合法 wikilink 被报为"目标不存在"。
+**事故**：4/26，荔枝心跳 Session 85689 Step 10 审计 blocked，`[[Claude Code 架构与配置]]`、`[[LLM 个人知识库]]`、`[[中转站]]` 被报为"目标不存在"。
 **根因**：`wiki_entry_audit.sh` shortest wikilink 解析只查中转站/已入库/原材料仓库三个目录，未覆盖 `Knowledge/领域/`（Wiki 页面所在目录）；且最终校验只做 `-f`（文件检查），目录引用（如 `[[中转站]]`）无法通过。
 **防御**：v2 修复——路径解析新增 `Knowledge/领域/`（p4）+ `Knowledge/` 目录回退（p5 + `-d` 检查）；最终校验改为 `{ [ ! -f "$p" ] && [ ! -d "$p" ]; }`。
 

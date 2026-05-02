@@ -4,7 +4,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 VAULT="${OPENCLAW_VAULT:-$(pwd)}"
-INBOX_DIR="${COMPILE_INBOX_DIR:-$VAULT/Inbox}"
+INBOX_DIR="${COMPILE_INBOX_DIR:-}"
 TRANSIT_DIR="${COMPILE_TRANSIT_DIR:-$VAULT/Knowledge/中转站}"
 RAW_DIR="${COMPILE_RAW_DIR:-$VAULT/Knowledge/原材料仓库}"
 STATE_DIR="${COMPILE_STATE_DIR:-$VAULT/.openclaw/state}"
@@ -15,7 +15,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --vault)
       VAULT="$2"
-      INBOX_DIR="${COMPILE_INBOX_DIR:-$VAULT/Inbox}"
+      INBOX_DIR="${COMPILE_INBOX_DIR:-}"
       TRANSIT_DIR="${COMPILE_TRANSIT_DIR:-$VAULT/Knowledge/中转站}"
       RAW_DIR="${COMPILE_RAW_DIR:-$VAULT/Knowledge/原材料仓库}"
       STATE_DIR="${COMPILE_STATE_DIR:-$VAULT/.openclaw/state}"
@@ -28,11 +28,22 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ -z "$INBOX_DIR" ]; then
+  echo "❌ COMPILE_INBOX_DIR 未配置；拒绝回退到通用 Inbox。"
+  echo "请在 OpenClaw config 的 skills.entries.compile.env 中注入真实收件箱路径。"
+  exit 2
+fi
+
+if [ ! -d "$INBOX_DIR" ]; then
+  echo "❌ 收件箱不存在: $INBOX_DIR"
+  echo "不会自动创建收件箱，避免把通用版默认目录误写进生产 Vault。"
+  exit 2
+fi
+
 mkdir -p "$STATE_DIR"
 SESSION_ID="$(date +%Y%m%d-%H%M%S)-$$"
 
 auto_dirs=(
-  "$INBOX_DIR"
   "$TRANSIT_DIR"
   "$RAW_DIR"
 )
@@ -51,6 +62,7 @@ echo "Rule version: $RULE_VERSION"
 
 echo ""
 echo "[基础目录]"
+echo "✅ $INBOX_DIR"
 for path in "${auto_dirs[@]}"; do
   if [ -d "$path" ]; then
     echo "✅ $path"
@@ -89,10 +101,27 @@ fi
 
 echo ""
 echo "[待编译文件扫描]"
+is_processed() {
+  file="$1"
+  frontmatter_status="$(
+    awk '
+      NR == 1 && $0 == "---" { in_fm = 1; next }
+      in_fm && $0 == "---" { exit }
+      in_fm && $0 ~ /^status:[[:space:]]*/ {
+        sub(/^status:[[:space:]]*/, "")
+        gsub(/^["'\''"]|["'\''"]$/, "")
+        print
+        exit
+      }
+    ' "$file"
+  )"
+  [ "$frontmatter_status" = "processed" ]
+}
+
 count=0
 for file in "$INBOX_DIR"/*.md; do
   [ -f "$file" ] || continue
-  if grep -q '^status:[[:space:]]*processed' "$file" 2>/dev/null; then
+  if is_processed "$file"; then
     continue
   fi
   echo "📋 $(basename "$file")"

@@ -21,4 +21,4 @@
 - [ ] 更新 changelog.md
 - [ ] 更新 context_today.md
 - [ ] 更新今日日记
-- [ ] 向 operator 汇报结果与剩余风险
+- [ ] 向 Gavin 汇报结果与剩余风险

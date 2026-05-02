@@ -6,7 +6,7 @@ LLM_SUMMARY=""
 LLM_KEYWORDS=""
 APPLY=0
 VAULT="${OPENCLAW_VAULT:-$(pwd)}"
-LOG_FILE="${COMPILE_FILENAME_LOG_FILE:-$VAULT/Openclaw/Ops/compile/filename-decisions.md}"
+LOG_FILE="${COMPILE_FILENAME_LOG_FILE:-}"
 
 sanitize_filename() {
   printf '%s' "$1" | tr '/:|"' '----' | tr -d '?' | sed 's/[[:space:]]\+$//' | cut -c1-80
@@ -24,7 +24,7 @@ while [ "$#" -gt 0 ]; do
       APPLY=1; shift ;;
     --vault)
       VAULT="$2"
-      LOG_FILE="${COMPILE_FILENAME_LOG_FILE:-$VAULT/Openclaw/Ops/compile/filename-decisions.md}"
+      LOG_FILE="${COMPILE_FILENAME_LOG_FILE:-}"
       shift 2 ;;
     *)
       echo "未知参数: $1"
@@ -34,6 +34,11 @@ done
 
 if [ -z "$FILE" ] || [ -z "$LLM_SUMMARY" ] || [ -z "$LLM_KEYWORDS" ]; then
   echo "用法: compile_filename_check.sh --file <path> --llm-summary <text> --llm-keywords <csv> [--apply]"
+  exit 2
+fi
+
+if [ -z "$LOG_FILE" ]; then
+  echo "❌ COMPILE_FILENAME_LOG_FILE 未配置；拒绝写入通用日志目录。"
   exit 2
 fi
 
@@ -72,7 +77,7 @@ mv "$FILE" "$NEW_FILE"
 mkdir -p "$(dirname "$LOG_FILE")"
 if [ ! -f "$LOG_FILE" ]; then
   cat > "$LOG_FILE" <<'EOF'
-# Compile filename decision log
+# 荔枝编译决策日志
 
 | 日期 | 原文件名 | 改后文件名 | 理由 |
 |---|---|---|---|

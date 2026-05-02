@@ -2,13 +2,35 @@
 set -eu
 
 VAULT="${OPENCLAW_VAULT:-$(pwd)}"
-RUN_ROOT="${COMPILE_TASK_RUN_ROOT:-$VAULT/Openclaw/Ops/compile/runs}"
+STATE_DIR="${COMPILE_STATE_DIR:-$VAULT/.openclaw/state}"
+RUN_ROOT="${COMPILE_TASK_RUN_ROOT:-$STATE_DIR/compile/runs}"
+MAX_RUN_FILES="${COMPILE_RUN_MAX_FILES:-500}"
+RETENTION_DAYS="${COMPILE_RUN_RETENTION_DAYS:-14}"
 TASK_ID=""
 TARGET_DOC=""
 FINAL_STATUS=""
 ERRORS="[]"
 QUERY_HISTORY_CALLS="[]"
 STEPS="[]"
+
+cleanup_runs() {
+  [ -d "$RUN_ROOT" ] || return 0
+
+  find "$RUN_ROOT" -type f -name '*.log' -mtime +"$RETENTION_DAYS" -delete 2>/dev/null || true
+
+  local count extra
+  count="$(find "$RUN_ROOT" -type f -name '*.log' 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$count" -le "$MAX_RUN_FILES" ] && return 0
+
+  extra=$((count - MAX_RUN_FILES))
+  find "$RUN_ROOT" -type f -name '*.log' -exec stat -f '%m %N' {} \; 2>/dev/null \
+    | sort -n \
+    | head -n "$extra" \
+    | cut -d' ' -f2- \
+    | while IFS= read -r old_file; do
+        rm -f "$old_file"
+      done
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -46,6 +68,8 @@ cat > "$OUT" <<EOF
   "final_status": "$FINAL_STATUS"
 }
 EOF
+
+cleanup_runs
 
 echo "✅ task log written: $OUT"
 exit 0

@@ -84,6 +84,12 @@ check() {
   fi
 }
 
+normalize_title_for_compare() {
+  printf '%s' "$1" \
+    | sed 's/[“”]/"/g; s/[‘’]/'\''/g; s/[：]/:/g; s/[，]/,/g; s/[—–－]/-/g' \
+    | sed 's/[[:space:]]\+/ /g; s/^[[:space:]]*//; s/[[:space:]]*$//'
+}
+
 echo "=== 编译自审：$FILENAME ==="
 echo ""
 
@@ -207,10 +213,15 @@ echo "--- 标题 ---"
 H1=$(echo "$BODY" | grep -m1 '^# ' | sed 's/^# //' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || echo "")
 if [ -z "$H1" ]; then
   check "H1 存在" "0" "未找到 # 标题"
-elif echo "$H1" | grep -q "^$FILENAME"; then
-  check "H1 以文件名开头" "1"
 else
-  check "H1 以文件名开头" "0" "H1: $H1 | 文件名: $FILENAME"
+  H1_NORM="$(normalize_title_for_compare "$H1")"
+  FILENAME_NORM="$(normalize_title_for_compare "$FILENAME")"
+  case "$H1_NORM" in
+    "$FILENAME_NORM"*)
+      check "H1 以文件名开头" "1" ;;
+    *)
+      check "H1 以文件名开头" "0" "H1: $H1 | 文件名: $FILENAME" ;;
+  esac
 fi
 
 # 15. 英文标题含中文副标题
